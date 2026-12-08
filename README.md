@@ -92,19 +92,23 @@ flowchart LR
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/yashau/sharexflare)
 
-It copies this repository to your GitHub account, creates the D1 database and R2 bucket, applies
-the migrations and deploys the Worker. It asks for nothing: settings come in step 4.
+It asks for your two hostnames, `PUBLIC_HOST` (files and uploads, say `i.example.com`) and
+`CONSOLE_HOST` (the file browser, say `sharex.example.com`; it may be the same), then copies this
+repository to your GitHub account, creates the D1 database and R2 bucket, applies the migrations
+and deploys the Worker. Every push to the copy's `main` deploys again.
 
 <details>
 <summary><b>Or by hand</b></summary>
 
 You need [mise](https://mise.jdx.dev); everything else is pinned in the repository.
 
+Set `PUBLIC_HOST` and `CONSOLE_HOST` under `vars` in `wrangler.jsonc`, then:
+
 ```bash
 mise install          # Node, pnpm and Vite+, at the versions in mise.toml
 pnpm install
 pnpm exec wrangler login
-pnpm run deploy       # applies D1 migrations, then deploys
+pnpm run deploy       # builds, applies D1 migrations, then deploys
 ```
 
 The first deploy creates the `sharexflare` D1 database and R2 bucket.
@@ -135,23 +139,23 @@ everything else asks you to sign in.
 Note the application's **Audience (AUD) tag** (on its overview page) and your **team name**
 (**Zero Trust → Settings**). Neither is a secret.
 
-### 4. Set the variables
+### 4. Set the Access variables
 
 **Workers & Pages → sharexflare → Settings → Variables and Secrets → Add**, as plain text:
 
 | Variable        | What it is                                                                              |
 | :-------------- | :-------------------------------------------------------------------------------------- |
-| `PUBLIC_HOST`   | The files hostname, e.g. `i.example.com`.                                               |
-| `CONSOLE_HOST`  | The console hostname, e.g. `sharex.example.com`. May equal `PUBLIC_HOST`.               |
 | `ACCESS_TEAM`   | Your Zero Trust team name, the `<team>` in `<team>.cloudflareaccess.com`.               |
 | `ACCESS_AUD`    | The Access application's Audience (AUD) tag.                                            |
 | `MAX_UPLOAD_MB` | Optional. Largest upload in MB; default 100, the Workers request limit on Free and Pro. |
 | `TRASH_DAYS`    | Optional. Days a deleted file stays in the trash; default 30.                           |
 
-They apply within seconds, and redeploys keep them: `wrangler.jsonc` sets `keep_vars` and has no
-`vars` of its own, because a `vars` block would overwrite these on every deploy (and every push,
-for a copy made with the button). Until `ACCESS_TEAM` and `ACCESS_AUD` are set, the console lets
-no one in. That is on purpose.
+They apply within seconds, and redeploys keep them (`keep_vars`). Until `ACCESS_TEAM` and
+`ACCESS_AUD` are set, the console lets no one in. That is on purpose.
+
+The hostnames are different: they are `vars` in `wrangler.jsonc`, and every deploy sets them from
+there. To change one, edit that file in your copy and push; an edit in the dashboard would be
+undone by the next deploy.
 
 ### 5. Check it
 

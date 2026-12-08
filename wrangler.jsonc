@@ -50,11 +50,20 @@
 
   "observability": { "enabled": true },
 
-  // Settings (PUBLIC_HOST, CONSOLE_HOST, ACCESS_TEAM, ACCESS_AUD, and the
-  // optional MAX_UPLOAD_MB and TRASH_DAYS) are deliberately not in this file:
-  // set them on the Worker in the dashboard, under Settings → Variables and
-  // Secrets. keep_vars stops every deploy from wiping them, which a `vars`
-  // block here would do. Until they are set, the Worker answers with a page
-  // that lists what is missing (src/server/settings.ts).
+  // The two hostnames live here, so the Deploy to Cloudflare button asks for
+  // them, and every deploy sets them from this file: change them here, not in
+  // the dashboard (a deploy would put these values back). May be the same.
+  "vars": {
+    "PUBLIC_HOST": "",
+    "CONSOLE_HOST": "",
+  },
+
+  // Everything else (ACCESS_TEAM and ACCESS_AUD, which exist only once
+  // Cloudflare Access is set up, and the optional MAX_UPLOAD_MB and
+  // TRASH_DAYS) is set on the Worker in the dashboard, under Settings →
+  // Variables and Secrets. keep_vars stops deploys from wiping those, so they
+  // must never be added to `vars` above. Until the required ones are set, the
+  // Worker answers with a page that lists what is missing
+  // (src/server/settings.ts).
   "keep_vars": true,
 }
