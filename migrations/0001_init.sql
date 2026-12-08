@@ -23,9 +23,13 @@ CREATE TABLE files (
   kind TEXT NOT NULL,
   size INTEGER NOT NULL,
   delete_token_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  -- Set when the file is moved to the trash. Trashed files are not served, and
+  -- are deleted for good TRASH_DAYS later.
+  deleted_at INTEGER
 );
 
 CREATE INDEX files_created ON files (created_at DESC, id DESC);
 CREATE INDEX files_device_created ON files (device_id, created_at DESC);
 CREATE INDEX files_kind_created ON files (kind, created_at DESC);
+CREATE INDEX files_deleted ON files (deleted_at) WHERE deleted_at IS NOT NULL;

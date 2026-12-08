@@ -13,11 +13,13 @@
 
   // PUBLIC_HOST serves uploaded files, the ShareX upload endpoint and deletion
   // links; it must stay public. CONSOLE_HOST serves the file browser and device
-  // management, behind Cloudflare Access. Replace both with your own hostnames.
-  "routes": [
-    { "pattern": "i.example.com", "custom_domain": true },
-    { "pattern": "sharex.example.com", "custom_domain": true },
-  ],
+  // management, behind Cloudflare Access. Attach both as custom domains, here
+  // (uncomment, with your hostnames) or in the dashboard under the Worker's
+  // Settings → Domains & Routes. Requests to any other hostname get a 404.
+  // "routes": [
+  //   { "pattern": "i.example.com", "custom_domain": true },
+  //   { "pattern": "sharex.example.com", "custom_domain": true },
+  // ],
 
   // Built files (/assets/*, favicon.svg) are served without running the Worker.
   "assets": {
@@ -28,8 +30,8 @@
     {
       "binding": "DB",
       "database_name": "sharexflare",
-      // `pnpm exec wrangler d1 create sharexflare`, then paste its id here.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // No database_id: `wrangler deploy` (and the Deploy to Cloudflare button)
+      // creates the database on first deploy and fills it in.
       "migrations_dir": "migrations",
     },
   ],
@@ -37,10 +39,14 @@
   "r2_buckets": [
     {
       "binding": "FILES",
-      // `pnpm exec wrangler r2 bucket create sharexflare`
+      // Created on first deploy if it does not exist.
       "bucket_name": "sharexflare",
     },
   ],
+
+  // Daily: delete files that have been in the trash longer than TRASH_DAYS
+  // (src/server/files.ts, purgeExpiredTrash).
+  "triggers": { "crons": ["23 3 * * *"] },
 
   "observability": { "enabled": true },
 
@@ -53,5 +59,7 @@
     "ACCESS_AUD": "",
     // Workers accept request bodies up to 100 MB on Free and Pro plans.
     "MAX_UPLOAD_MB": "100",
+    // How long deleted files stay in the trash before they are gone for good.
+    "TRASH_DAYS": "30",
   },
 }

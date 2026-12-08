@@ -5,7 +5,6 @@
  */
 import { newDeviceId, newUploadToken, sha256 } from "./crypto"
 import { AppError } from "./errors"
-import { objectKey } from "./storage"
 
 export interface Device {
   id: string
@@ -46,7 +45,7 @@ const toDevice = (row: DeviceRow): Device => ({
 const SELECT_DEVICE = `
   SELECT d.id, d.name, d.token_hint, d.token_issued_at, d.created_at, d.created_by,
          d.last_upload_at, COUNT(f.id) AS file_count, COALESCE(SUM(f.size), 0) AS total_bytes
-  FROM devices d LEFT JOIN files f ON f.device_id = d.id`
+  FROM devices d LEFT JOIN files f ON f.device_id = d.id AND f.deleted_at IS NULL`
 
 const deviceNotFound = () => new AppError(404, "NOT_FOUND", "That device does not exist.")
 const nameTaken = (name: string) =>
@@ -128,32 +127,24 @@ export async function rotateDeviceToken(
 
 /**
  * Deletes a device. Its files are kept (shown as from a deleted device) unless
- * `deleteFiles` is set, in which case they are removed from R2 and D1 first.
+ * `trashFiles` is set, in which case they move to the trash first.
  */
 export async function deleteDevice(
   db: D1Database,
-  bucket: R2Bucket,
   id: string,
-  deleteFiles: boolean
-): Promise<{ deletedFiles: number }> {
+  trashFiles: boolean
+): Promise<{ trashedFiles: number }> {
   await getDevice(db, id)
-  let deletedFiles = 0
-  if (deleteFiles) {
-    // R2 deletes up to 1000 keys per call.
-    for (;;) {
-      const { results } = await db
-        .prepare("SELECT id FROM files WHERE device_id = ? LIMIT 1000")
-        .bind(id)
-        .all<{ id: string }>()
-      if (results.length === 0) break
-      const ids = results.map((r) => r.id)
-      await bucket.delete(ids.map(objectKey))
-      await db.batch(ids.map((fileId) => db.prepare("DELETE FROM files WHERE id = ?").bind(fileId)))
-      deletedFiles += ids.length
-    }
+  const statements = [db.prepare("DELETE FROM devices WHERE id = ?").bind(id)]
+  if (trashFiles) {
+    statements.unshift(
+      db
+        .prepare("UPDATE files SET deleted_at = ? WHERE device_id = ? AND deleted_at IS NULL")
+        .bind(Date.now(), id)
+    )
   }
-  await db.prepare("DELETE FROM devices WHERE id = ?").bind(id).run()
-  return { deletedFiles }
+  const results = await db.batch(statements)
+  return { trashedFiles: trashFiles ? results[0]!.meta.changes : 0 }
 }
 
 export async function findDeviceByToken(

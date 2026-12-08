@@ -1,4 +1,3 @@
-import { useNavigate } from "@tanstack/react-router"
 import { FilterIcon, LayoutGridIcon, ListIcon, SearchIcon, XIcon } from "lucide-react"
 import * as React from "react"
 import { DateRangePicker } from "@/components/date-range-picker"
@@ -24,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { useSetFilesSearch } from "@/hooks/use-files-search"
 import type { FileKind } from "@/lib/file-kind"
 import { FILE_KINDS, KIND_LABELS } from "@/lib/file-kind"
 import type { FileSort, FilesSearch } from "@/lib/schemas"
@@ -39,7 +39,7 @@ const SORT_ITEMS: Array<{ value: FileSort; label: string }> = [
 
 /** The search box's text, written to the URL once typing pauses. */
 function useDebouncedQuery(current: string | undefined) {
-  const navigate = useNavigate({ from: "/" })
+  const setSearch = useSetFilesSearch()
   const [value, setValue] = React.useState(current ?? "")
 
   // Follow the URL when it changes from elsewhere (back button, clear).
@@ -52,13 +52,10 @@ function useDebouncedQuery(current: string | undefined) {
   React.useEffect(() => {
     if (value === (current ?? "")) return
     const timer = setTimeout(() => {
-      void navigate({
-        search: (prev) => ({ ...prev, q: value.trim() || undefined, page: 1 }),
-        replace: true,
-      })
+      setSearch((prev) => ({ ...prev, q: value.trim() || undefined, page: 1 }), { replace: true })
     }, 300)
     return () => clearTimeout(timer)
-  }, [value, current, navigate])
+  }, [value, current, setSearch])
 
   return [value, setValue] as const
 }
@@ -70,12 +67,10 @@ function kindsLabel(kinds: ReadonlyArray<FileKind> | undefined): string {
 }
 
 function KindFilter({ value }: { value: ReadonlyArray<FileKind> | undefined }) {
-  const navigate = useNavigate({ from: "/" })
+  const setSearch = useSetFilesSearch()
   const selected = new Set(value ?? [])
   const set = (kinds: Array<FileKind>) =>
-    void navigate({
-      search: (prev) => ({ ...prev, kinds: kinds.length > 0 ? kinds : undefined, page: 1 }),
-    })
+    setSearch((prev) => ({ ...prev, kinds: kinds.length > 0 ? kinds : undefined, page: 1 }))
   const label = kindsLabel(value)
 
   return (
@@ -132,7 +127,7 @@ export function FileFilters({
   search: FilesSearch
   devices: ReadonlyArray<Device>
 }) {
-  const navigate = useNavigate({ from: "/" })
+  const setSearch = useSetFilesSearch()
   const [q, setQ] = useDebouncedQuery(search.q)
 
   const deviceItems = [
@@ -168,7 +163,7 @@ export function FileFilters({
         items={deviceItems}
         value={deviceValue}
         onValueChange={(device) =>
-          void navigate({ search: (prev) => ({ ...prev, device: device ?? "all", page: 1 }) })
+          setSearch((prev) => ({ ...prev, device: device ?? "all", page: 1 }))
         }
       >
         <SelectTrigger aria-label="Device" className="w-full min-w-0">
@@ -191,16 +186,14 @@ export function FileFilters({
         label="Uploaded"
         placeholder="Uploaded any time"
         value={{ from: search.from, to: search.to }}
-        onChange={({ from, to }) =>
-          void navigate({ search: (prev) => ({ ...prev, from, to, page: 1 }) })
-        }
+        onChange={({ from, to }) => setSearch((prev) => ({ ...prev, from, to, page: 1 }))}
       />
 
       <Select
         items={SORT_ITEMS}
         value={search.sort}
         onValueChange={(sort) =>
-          void navigate({ search: (prev) => ({ ...prev, sort: sort ?? "newest", page: 1 }) })
+          setSearch((prev) => ({ ...prev, sort: sort ?? "newest", page: 1 }))
         }
       >
         <SelectTrigger aria-label="Sort" className="w-full min-w-0">
@@ -220,13 +213,7 @@ export function FileFilters({
           variant="ghost"
           className={filtered ? undefined : "invisible"}
           onClick={() =>
-            void navigate({
-              search: (prev) => ({
-                sort: prev.sort,
-                view: prev.view,
-                perPage: prev.perPage,
-              }),
-            })
+            setSearch((prev) => ({ sort: prev.sort, view: prev.view, perPage: prev.perPage }))
           }
         >
           <XIcon />
@@ -238,7 +225,7 @@ export function FileFilters({
           onValueChange={(value) => {
             const view = value[0]
             if (view === "grid" || view === "list") {
-              void navigate({ search: (prev) => ({ ...prev, view }), replace: true })
+              setSearch((prev) => ({ ...prev, view }), { replace: true })
             }
           }}
           aria-label="View"

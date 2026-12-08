@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check, test, build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: jdx/mise-action@v3
+      - run: pnpm install --frozen-lockfile
+      - name: Generated Worker types are current
+        run: |
+          pnpm cf-typegen
+          git diff --exit-code worker-configuration.d.ts
+      - run: vp check
+      - run: vp test
+      - run: vp build

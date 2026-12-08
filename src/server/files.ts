@@ -1,4 +1,10 @@
-/** Uploaded files: metadata in D1, bytes in R2 under `files/<id>`. */
+/**
+ * Uploaded files: metadata in D1, bytes in R2 under `files/<id>`.
+ *
+ * Deleting from the console or with a ShareX deletion link moves a file to the
+ * trash: it stops being served at once, and can be restored until it is purged
+ * (by hand, or TRASH_DAYS later by the daily cron). Only purging removes bytes.
+ */
 import type { FileKind } from "@/lib/file-kind"
 import type { FileSort } from "@/lib/schemas"
 import { newDeleteToken, newFileId, sha256 } from "./crypto"
@@ -15,6 +21,8 @@ export interface FileItem {
   createdAt: number
   deviceId: string | null
   deviceName: string | null
+  /** When it was moved to the trash; null while it is live. */
+  deletedAt: number | null
 }
 
 interface FileRow {
@@ -27,6 +35,7 @@ interface FileRow {
   created_at: number
   device_id: string | null
   device_name: string | null
+  deleted_at: number | null
 }
 
 const toFile = (row: FileRow): FileItem => ({
@@ -39,9 +48,12 @@ const toFile = (row: FileRow): FileItem => ({
   createdAt: row.created_at,
   deviceId: row.device_id,
   deviceName: row.device_name,
+  deletedAt: row.deleted_at,
 })
 
 export interface FileQuery {
+  /** List the trash instead of live files. */
+  trash?: boolean
   q?: string
   kinds?: ReadonlyArray<FileKind>
   /** "all", "none" (files whose device was deleted), or a device id. */
@@ -76,7 +88,7 @@ const ORDER: Record<FileSort, string> = {
 const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`)
 
 export async function listFiles(db: D1Database, query: FileQuery): Promise<FilePage> {
-  const where: Array<string> = []
+  const where: Array<string> = [query.trash ? "f.deleted_at IS NOT NULL" : "f.deleted_at IS NULL"]
   const params: Array<string | number> = []
 
   const q = query.q?.trim()
@@ -102,7 +114,7 @@ export async function listFiles(db: D1Database, query: FileQuery): Promise<FileP
     where.push("f.created_at < ?")
     params.push(query.to)
   }
-  const whereSql = where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""
+  const whereSql = `WHERE ${where.join(" AND ")}`
 
   const totals = await db
     .prepare(`SELECT COUNT(*) AS total, COALESCE(SUM(f.size), 0) AS bytes FROM files f ${whereSql}`)
@@ -115,7 +127,7 @@ export async function listFiles(db: D1Database, query: FileQuery): Promise<FileP
   const { results } = await db
     .prepare(
       `SELECT f.id, f.name, f.ext, f.content_type, f.kind, f.size, f.created_at, f.device_id,
-              d.name AS device_name
+              d.name AS device_name, f.deleted_at
        FROM files f LEFT JOIN devices d ON d.id = f.device_id
        ${whereSql}
        ORDER BY ${ORDER[query.sort]}
@@ -127,21 +139,122 @@ export async function listFiles(db: D1Database, query: FileQuery): Promise<FileP
   return { items: results.map(toFile), total, totalBytes: totals?.bytes ?? 0, page, pageCount }
 }
 
-/** Deletes files from R2 and D1. Ids that do not exist are ignored. */
-export async function deleteFiles(
+/** D1 caps bound parameters per statement; stay well below it. */
+const CHUNK = 90
+
+function chunks<T>(items: ReadonlyArray<T>, size = CHUNK): Array<Array<T>> {
+  const out: Array<Array<T>> = []
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size))
+  return out
+}
+
+const placeholders = (ids: ReadonlyArray<string>) => ids.map(() => "?").join(", ")
+
+/** Moves live files to the trash. Returns how many moved. */
+export async function trashFiles(db: D1Database, ids: ReadonlyArray<string>): Promise<number> {
+  const now = Date.now()
+  let moved = 0
+  for (const part of chunks(ids)) {
+    const result = await db
+      .prepare(
+        `UPDATE files SET deleted_at = ? WHERE deleted_at IS NULL AND id IN (${placeholders(part)})`
+      )
+      .bind(now, ...part)
+      .run()
+    moved += result.meta.changes
+  }
+  return moved
+}
+
+/** Brings trashed files back. Returns how many came back. */
+export async function restoreFiles(db: D1Database, ids: ReadonlyArray<string>): Promise<number> {
+  let restored = 0
+  for (const part of chunks(ids)) {
+    const result = await db
+      .prepare(
+        `UPDATE files SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND id IN (${placeholders(part)})`
+      )
+      .bind(...part)
+      .run()
+    restored += result.meta.changes
+  }
+  return restored
+}
+
+/**
+ * Deletes files for good, bytes first: an object without a row would be
+ * invisible and never cleaned up, while a row without an object is still in
+ * the trash and the next purge finishes it.
+ */
+async function purge(db: D1Database, bucket: R2Bucket, ids: ReadonlyArray<string>) {
+  if (ids.length === 0) return 0
+  let purged = 0
+  for (const part of chunks(ids)) {
+    await bucket.delete(part.map(objectKey))
+    const result = await db
+      .prepare(`DELETE FROM files WHERE id IN (${placeholders(part)})`)
+      .bind(...part)
+      .run()
+    purged += result.meta.changes
+  }
+  return purged
+}
+
+/** Deletes trashed files for good. Live files among `ids` are left alone. */
+export async function purgeFiles(
   db: D1Database,
   bucket: R2Bucket,
   ids: ReadonlyArray<string>
-): Promise<{ deleted: number }> {
-  if (ids.length === 0) return { deleted: 0 }
-  // Bytes first: a row without an object would be a broken tile, an object
-  // without a row would be invisible and never cleaned up. Either way, retrying
-  // the delete finishes the job.
-  await bucket.delete(ids.map(objectKey))
-  const results = await db.batch(
-    ids.map((id) => db.prepare("DELETE FROM files WHERE id = ?").bind(id))
-  )
-  return { deleted: results.reduce((n, r) => n + r.meta.changes, 0) }
+): Promise<number> {
+  const trashed: Array<string> = []
+  for (const part of chunks(ids)) {
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM files WHERE deleted_at IS NOT NULL AND id IN (${placeholders(part)})`
+      )
+      .bind(...part)
+      .all<{ id: string }>()
+    trashed.push(...results.map((r) => r.id))
+  }
+  return purge(db, bucket, trashed)
+}
+
+/** Deletes trashed files for good: all of them, or those trashed before `before`. */
+export async function purgeTrash(
+  db: D1Database,
+  bucket: R2Bucket,
+  before?: number
+): Promise<number> {
+  let purged = 0
+  for (;;) {
+    const { results } = await db
+      .prepare(
+        `SELECT id FROM files WHERE deleted_at IS NOT NULL AND deleted_at < ? ORDER BY deleted_at LIMIT 1000`
+      )
+      .bind(before ?? Number.MAX_SAFE_INTEGER)
+      .all<{ id: string }>()
+    if (results.length === 0) return purged
+    purged += await purge(
+      db,
+      bucket,
+      results.map((r) => r.id)
+    )
+  }
+}
+
+/** For the daily cron: empties what has been in the trash longer than `days`. */
+export function purgeExpiredTrash(
+  db: D1Database,
+  bucket: R2Bucket,
+  days: number,
+  now = Date.now()
+) {
+  return purgeTrash(db, bucket, now - days * 24 * 60 * 60 * 1000)
+}
+
+export function trashDays(env: { TRASH_DAYS?: string }): number {
+  const days = Number(env.TRASH_DAYS)
+  return Number.isFinite(days) && days >= 1 ? Math.floor(days) : 30
 }
 
 export interface NewFile {
@@ -195,13 +308,32 @@ export async function insertFile(
   throw new AppError(500, "INTERNAL", "Could not allocate a file id.")
 }
 
-export async function findFile(
-  db: D1Database,
+export interface FileRecord {
   id: string
-): Promise<{ id: string; name: string; deleteTokenHash: string } | null> {
+  name: string
+  contentType: string
+  deleteTokenHash: string
+  deletedAt: number | null
+}
+
+export async function findFile(db: D1Database, id: string): Promise<FileRecord | null> {
   const row = await db
-    .prepare("SELECT id, name, delete_token_hash FROM files WHERE id = ?")
+    .prepare("SELECT id, name, content_type, delete_token_hash, deleted_at FROM files WHERE id = ?")
     .bind(id)
-    .first<{ id: string; name: string; delete_token_hash: string }>()
-  return row ? { id: row.id, name: row.name, deleteTokenHash: row.delete_token_hash } : null
+    .first<{
+      id: string
+      name: string
+      content_type: string
+      delete_token_hash: string
+      deleted_at: number | null
+    }>()
+  return row
+    ? {
+        id: row.id,
+        name: row.name,
+        contentType: row.content_type,
+        deleteTokenHash: row.delete_token_hash,
+        deletedAt: row.deleted_at,
+      }
+    : null
 }

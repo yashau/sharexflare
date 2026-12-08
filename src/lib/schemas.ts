@@ -42,3 +42,12 @@ export const deviceNameSchema = z
   .max(64, "Names are limited to 64 characters.")
 
 export const deviceIdSchema = z.uuid()
+
+/** Left out of the URL when they hold these values. */
+export const FILES_SEARCH_DEFAULTS = {
+  device: "all",
+  sort: "newest",
+  view: "grid",
+  page: 1,
+  perPage: 24,
+} as const

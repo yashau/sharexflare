@@ -14,7 +14,7 @@
     "cf-typegen": "wrangler types --strict-vars=false --env-file secrets.types.env",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
-    "deploy": "vp build && wrangler deploy",
+    "deploy": "pnpm run db:migrate:remote && wrangler deploy",
     "prepare": "vp config"
   },
   "dependencies": {
@@ -50,5 +50,27 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "4.171.1"
+  },
+  "cloudflare": {
+    "bindings": {
+      "PUBLIC_HOST": {
+        "description": "Hostname that serves uploaded files and the ShareX upload endpoint, e.g. `i.example.com`. Must **not** be behind Cloudflare Access. Attach it to the Worker as a custom domain after deploying."
+      },
+      "CONSOLE_HOST": {
+        "description": "Hostname of the file browser, e.g. `sharex.example.com`. Put it behind a Cloudflare Access application. May be the same as `PUBLIC_HOST`."
+      },
+      "ACCESS_TEAM": {
+        "description": "Your Zero Trust team name: the `<team>` in `https://<team>.cloudflareaccess.com`. Until this and `ACCESS_AUD` are set, the console refuses every request."
+      },
+      "ACCESS_AUD": {
+        "description": "The **Application Audience (AUD) tag** of the Access application that protects `CONSOLE_HOST`."
+      },
+      "MAX_UPLOAD_MB": {
+        "description": "Largest upload accepted, in MB. Workers take request bodies up to 100 MB on Free and Pro plans."
+      },
+      "TRASH_DAYS": {
+        "description": "Days a deleted file stays in the trash before it is deleted for good."
+      }
+    }
   }
 }

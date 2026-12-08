@@ -10,4 +10,4 @@ dist
 # local Worker secrets
 .dev.vars
 .dev.vars.*
-!.dev.vars.example
+!.dev.vars.sample

@@ -86,6 +86,7 @@ export function publicEnv(bindings: Bindings, overrides: Partial<Record<string, 
     FILES: bindings.bucket,
     PUBLIC_HOST,
     MAX_UPLOAD_MB: "1",
+    TRASH_DAYS: "30",
     ...overrides,
   }
 }

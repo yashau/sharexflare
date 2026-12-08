@@ -35,13 +35,15 @@ export function DeleteDeviceDialog({
     if (!device) return
     setPending(true)
     try {
-      const { deletedFiles } = await deleteDeviceFn({
-        data: { id: device.id, deleteFiles: withFiles },
+      const { trashedFiles } = await deleteDeviceFn({
+        data: { id: device.id, trashFiles: withFiles },
       })
       toast.success(
         `Deleted ${device.name}`,
-        deletedFiles > 0
-          ? { description: `${deletedFiles} file${deletedFiles === 1 ? "" : "s"} deleted too.` }
+        trashedFiles > 0
+          ? {
+              description: `${trashedFiles} file${trashedFiles === 1 ? "" : "s"} moved to the trash.`,
+            }
           : undefined
       )
       onOpenChange(false)
@@ -74,8 +76,8 @@ export function DeleteDeviceDialog({
             />
             <FieldContent>
               <FieldLabel htmlFor="delete-device-files">
-                Also delete its {count} file{count === 1 ? "" : "s"} (
-                {formatBytes(device?.totalBytes ?? 0)})
+                Also move its {count} file{count === 1 ? "" : "s"} (
+                {formatBytes(device?.totalBytes ?? 0)}) to the trash
               </FieldLabel>
               <FieldDescription>
                 Otherwise they stay, and their links keep working.

@@ -17,7 +17,14 @@ import {
   rotateDeviceToken,
 } from "@/server/devices"
 import { AppError } from "@/server/errors"
-import { deleteFiles, listFiles } from "@/server/files"
+import {
+  listFiles,
+  purgeFiles,
+  purgeTrash,
+  restoreFiles,
+  trashDays,
+  trashFiles,
+} from "@/server/files"
 import { publicOrigin } from "@/server/origin"
 import { sxcuDownload } from "@/server/sharex"
 
@@ -63,6 +70,7 @@ export const getAppInfo = createServerFn({ method: "GET" }).handler(({ context }
       publicOrigin: origin(),
       timeZone: viewerTimeZone(),
       maxUploadMb: Number(env.MAX_UPLOAD_MB) || 100,
+      trashDays: trashDays(env),
     })
   )
 )
@@ -71,7 +79,9 @@ export const getAppInfo = createServerFn({ method: "GET" }).handler(({ context }
 
 export const listFilesFn = createServerFn({ method: "GET" })
   .validator(
-    filesSearchSchema.omit({ view: true }).extend({ timeZone: z.string().max(64).optional() })
+    filesSearchSchema
+      .omit({ view: true })
+      .extend({ trash: z.boolean().optional(), timeZone: z.string().max(64).optional() })
   )
   .handler(({ context, data }) =>
     run(context, () => {
@@ -86,9 +96,24 @@ export const listFilesFn = createServerFn({ method: "GET" })
     })
   )
 
-export const deleteFilesFn = createServerFn({ method: "POST" })
-  .validator(z.object({ ids: z.array(fileIdSchema).min(1).max(500) }))
-  .handler(({ context, data }) => run(context, () => deleteFiles(env.DB, env.FILES, data.ids)))
+const idsInput = z.object({ ids: z.array(fileIdSchema).min(1).max(1000) })
+
+export const trashFilesFn = createServerFn({ method: "POST" })
+  .validator(idsInput)
+  .handler(({ context, data }) => run(context, () => trashFiles(env.DB, data.ids)))
+
+export const restoreFilesFn = createServerFn({ method: "POST" })
+  .validator(idsInput)
+  .handler(({ context, data }) => run(context, () => restoreFiles(env.DB, data.ids)))
+
+/** Deletes trashed files for good. */
+export const purgeFilesFn = createServerFn({ method: "POST" })
+  .validator(idsInput)
+  .handler(({ context, data }) => run(context, () => purgeFiles(env.DB, env.FILES, data.ids)))
+
+export const emptyTrashFn = createServerFn({ method: "POST" }).handler(({ context }) =>
+  run(context, () => purgeTrash(env.DB, env.FILES))
+)
 
 /* Devices */
 
@@ -120,7 +145,7 @@ export const rotateDeviceTokenFn = createServerFn({ method: "POST" })
   )
 
 export const deleteDeviceFn = createServerFn({ method: "POST" })
-  .validator(z.object({ id: deviceIdSchema, deleteFiles: z.boolean() }))
+  .validator(z.object({ id: deviceIdSchema, trashFiles: z.boolean() }))
   .handler(({ context, data }) =>
-    run(context, () => deleteDevice(env.DB, env.FILES, data.id, data.deleteFiles))
+    run(context, () => deleteDevice(env.DB, data.id, data.trashFiles))
   )

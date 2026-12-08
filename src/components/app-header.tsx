@@ -1,11 +1,12 @@
 import { Link } from "@tanstack/react-router"
-import { ImagesIcon, MonitorSmartphoneIcon, UploadCloudIcon } from "lucide-react"
+import { ImagesIcon, MonitorSmartphoneIcon, Trash2Icon, UploadCloudIcon } from "lucide-react"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { Button } from "@/components/ui/button"
 
 const NAV = [
   { to: "/", label: "Files", icon: ImagesIcon, exact: true },
   { to: "/devices", label: "Devices", icon: MonitorSmartphoneIcon, exact: false },
+  { to: "/trash", label: "Trash", icon: Trash2Icon, exact: false },
 ] as const
 
 export function AppHeader({ user }: { user: string }) {
@@ -27,7 +28,7 @@ export function AppHeader({ user }: { user: string }) {
               render={<Link to={to} activeOptions={{ exact, includeSearch: false }} />}
             >
               <Icon />
-              {label}
+              <span className="sr-only min-[420px]:not-sr-only">{label}</span>
             </Button>
           ))}
         </nav>

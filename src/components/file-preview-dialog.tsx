@@ -3,6 +3,7 @@ import {
   ChevronRightIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  RotateCcwIcon,
   Trash2Icon,
 } from "lucide-react"
 import * as React from "react"
@@ -19,10 +20,43 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
+import { Spinner } from "@/components/ui/spinner"
 import { useAppInfo } from "@/hooks/use-app-info"
 import { formatBytes, isPreviewableImage } from "@/lib/file-kind"
-import { downloadUrl, fileUrl } from "@/lib/files"
+import { daysLeft, downloadUrl, fileUrl, previewUrl } from "@/lib/files"
 import type { FileItem } from "@/server/files"
+
+const TEXT_PREVIEW_BYTES = 64 * 1024
+
+/** The start of a text file, fetched from the console's own preview route. */
+function TextPreview({ url, size }: { url: string; size: number }) {
+  const [text, setText] = React.useState<string | null>(null)
+  const [failed, setFailed] = React.useState(false)
+
+  React.useEffect(() => {
+    const controller = new AbortController()
+    fetch(url, {
+      headers: { Range: `bytes=0-${TEXT_PREVIEW_BYTES - 1}` },
+      signal: controller.signal,
+    })
+      .then((response) => (response.ok ? response.text() : Promise.reject(new Error())))
+      .then(setText, () => !controller.signal.aborted && setFailed(true))
+    return () => controller.abort()
+  }, [url])
+
+  if (failed) return <p className="text-sm text-muted-foreground">Could not load the text.</p>
+  if (text === null) return <Spinner />
+  return (
+    <pre className="size-full overflow-auto p-4 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">
+      {text}
+      {size > TEXT_PREVIEW_BYTES && (
+        <span className="mt-2 block text-muted-foreground">
+          … the first {formatBytes(TEXT_PREVIEW_BYTES)} of {formatBytes(size)}
+        </span>
+      )}
+    </pre>
+  )
+}
 
 function Preview({ file, url }: { file: FileItem; url: string }) {
   if (file.kind === "image" && isPreviewableImage(file.contentType)) {
@@ -43,6 +77,7 @@ function Preview({ file, url }: { file: FileItem; url: string }) {
   if (file.kind === "audio") {
     return <audio key={url} src={url} controls className="w-full max-w-md" aria-label={file.name} />
   }
+  if (file.kind === "text") return <TextPreview key={url} url={url} size={file.size} />
   const Icon = KIND_ICONS[file.kind]
   return (
     <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
@@ -60,15 +95,19 @@ export function FilePreviewDialog({
   files,
   index,
   onIndexChange,
-  onDelete,
+  onTrash,
+  onRestore,
+  onPurge,
 }: {
   files: ReadonlyArray<FileItem>
   /** null: closed. */
   index: number | null
   onIndexChange: (index: number | null) => void
-  onDelete: (file: FileItem) => void
+  onTrash: (file: FileItem) => void
+  onRestore: (file: FileItem) => void
+  onPurge: (file: FileItem) => void
 }) {
-  const { publicOrigin } = useAppInfo()
+  const { publicOrigin, trashDays } = useAppInfo()
   const file = index === null ? undefined : files[index]
   const hasPrev = index !== null && index > 0
   const hasNext = index !== null && index < files.length - 1
@@ -95,6 +134,7 @@ export function FilePreviewDialog({
   }, [index, go])
 
   const url = file ? fileUrl(publicOrigin, file) : ""
+  const trashed = file?.deletedAt != null
 
   return (
     <Dialog open={file !== undefined} onOpenChange={(open) => !open && onIndexChange(null)}>
@@ -114,7 +154,7 @@ export function FilePreviewDialog({
             </DialogHeader>
 
             <div className="relative flex h-[min(60svh,40rem)] min-h-40 min-w-0 items-center justify-center overflow-hidden rounded-lg bg-muted/50">
-              <Preview file={file} url={url} />
+              <Preview file={file} url={previewUrl(file)} />
               {hasPrev && (
                 <Button
                   variant="secondary"
@@ -140,38 +180,55 @@ export function FilePreviewDialog({
             </div>
 
             <DialogFooter className="min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <InputGroup className="min-w-0 sm:max-w-md">
-                <InputGroupInput
-                  readOnly
-                  value={url}
-                  aria-label="Link"
-                  className="font-mono text-xs"
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <InputGroupAddon align="inline-end">
-                  <CopyButton value={url} label="Copy link" size="icon-xs" />
-                </InputGroupAddon>
-              </InputGroup>
+              {trashed ? (
+                <p className="text-sm text-muted-foreground">
+                  In the trash: deleted for good in {daysLeft(file.deletedAt!, trashDays)} day
+                  {daysLeft(file.deletedAt!, trashDays) === 1 ? "" : "s"}.
+                </p>
+              ) : (
+                <InputGroup className="min-w-0 sm:max-w-md">
+                  <InputGroupInput
+                    readOnly
+                    value={url}
+                    aria-label="Link"
+                    className="font-mono text-xs"
+                    onFocus={(e) => e.currentTarget.select()}
+                  />
+                  <InputGroupAddon align="inline-end">
+                    <CopyButton value={url} label="Copy link" size="icon-xs" />
+                  </InputGroupAddon>
+                </InputGroup>
+              )}
               <div className="grid grid-cols-3 gap-2 sm:flex">
+                {trashed ? (
+                  <Button variant="outline" onClick={() => onRestore(file)}>
+                    <RotateCcwIcon />
+                    Restore
+                  </Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    nativeButton={false}
+                    render={<a href={url} target="_blank" rel="noreferrer noopener" />}
+                  >
+                    <ExternalLinkIcon />
+                    Open
+                  </Button>
+                )}
                 <Button
                   variant="outline"
                   nativeButton={false}
-                  render={<a href={url} target="_blank" rel="noreferrer noopener" />}
-                >
-                  <ExternalLinkIcon />
-                  Open
-                </Button>
-                <Button
-                  variant="outline"
-                  nativeButton={false}
-                  render={<a href={downloadUrl(publicOrigin, file)} />}
+                  render={<a href={downloadUrl(file)} />}
                 >
                   <DownloadIcon />
                   Save
                 </Button>
-                <Button variant="destructive" onClick={() => onDelete(file)}>
+                <Button
+                  variant="destructive"
+                  onClick={() => (trashed ? onPurge(file) : onTrash(file))}
+                >
                   <Trash2Icon />
-                  Delete
+                  {trashed ? "Delete" : "Trash"}
                 </Button>
               </div>
             </DialogFooter>

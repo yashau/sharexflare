@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test"
 import { createDevice, deleteDevice, listDevices, rotateDeviceToken } from "@/server/devices"
-import { listFiles } from "@/server/files"
-import { cleanFileName, contentRange, handlePublic, parseRange } from "@/server/public"
+import { listFiles, trashFiles } from "@/server/files"
+import { cleanFileName, contentRange, handlePublic, parseRange, serveFile } from "@/server/public"
 import { PUBLIC_HOST, publicEnv, setupBindings } from "../helpers/bindings"
 
 const bindings = setupBindings()
@@ -121,7 +121,7 @@ describe("serving", () => {
 })
 
 describe("deletion links", () => {
-  it("asks on GET, deletes on POST, and needs the secret", async () => {
+  it("asks on GET, trashes on POST, and needs the secret", async () => {
     const { token } = await createDevice(bindings.db, "Laptop", "me@example.com")
     const { body } = await upload(token, png())
 
@@ -135,19 +135,42 @@ describe("deletion links", () => {
 
     const done = await handlePublic(new Request(body.deletion_url, { method: "POST" }), env())
     expect(done.status).toBe(200)
+    // Gone from the public host, kept in the trash (bytes included) until purged.
     expect((await handlePublic(new Request(body.url), env())).status).toBe(404)
-    expect(await bindings.bucket.head(`files/${body.id}`)).toBeNull()
+    expect(await bindings.bucket.head(`files/${body.id}`)).not.toBeNull()
+    const trash = await listFiles(bindings.db, {
+      trash: true,
+      device: "all",
+      sort: "newest",
+      page: 1,
+      perPage: 24,
+    })
+    expect(trash.items.map((f) => f.id)).toEqual([body.id])
+    // The link is spent.
+    expect((await handlePublic(new Request(body.deletion_url), env())).status).toBe(404)
+  })
+
+  it("serves trashed files to the console preview only", async () => {
+    const { token } = await createDevice(bindings.db, "Laptop", "me@example.com")
+    const { body } = await upload(token, png())
+    await trashFiles(bindings.db, [body.id])
+    expect((await handlePublic(new Request(body.url), env())).status).toBe(404)
+    const preview = await serveFile(new Request(body.url), env(), `${body.id}.png`, {
+      includeTrashed: true,
+    })
+    expect(preview.status).toBe(200)
+    expect(preview.headers.get("Content-Security-Policy")).toMatch(/^sandbox;/)
   })
 })
 
 describe("deleting a device", () => {
-  it("keeps its files unless asked to delete them", async () => {
+  it("keeps its files unless asked to trash them", async () => {
     const a = await createDevice(bindings.db, "A", "me@example.com")
     const b = await createDevice(bindings.db, "B", "me@example.com")
     const kept = await upload(a.token, png())
-    const gone = await upload(b.token, png())
+    const trashed = await upload(b.token, png())
 
-    await deleteDevice(bindings.db, bindings.bucket, a.device.id, false)
+    await deleteDevice(bindings.db, a.device.id, false)
     expect((await upload(a.token, png())).status).toBe(401)
     const orphans = await listFiles(bindings.db, {
       device: "none",
@@ -157,10 +180,10 @@ describe("deleting a device", () => {
     })
     expect(orphans.items.map((f) => f.id)).toEqual([kept.body.id])
 
-    const { deletedFiles } = await deleteDevice(bindings.db, bindings.bucket, b.device.id, true)
-    expect(deletedFiles).toBe(1)
-    expect(await bindings.bucket.head(`files/${gone.body.id}`)).toBeNull()
-    expect(await bindings.bucket.head(`files/${kept.body.id}`)).not.toBeNull()
+    const { trashedFiles } = await deleteDevice(bindings.db, b.device.id, true)
+    expect(trashedFiles).toBe(1)
+    expect((await handlePublic(new Request(trashed.body.url), env())).status).toBe(404)
+    expect((await handlePublic(new Request(kept.body.url), env())).status).toBe(200)
   })
 })
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vite-plus/test"
 import { createDevice } from "@/server/devices"
 import type { FileQuery } from "@/server/files"
-import { deleteFiles, insertFile, listFiles } from "@/server/files"
+import {
+  insertFile,
+  listFiles,
+  purgeExpiredTrash,
+  purgeFiles,
+  purgeTrash,
+  restoreFiles,
+  trashFiles,
+} from "@/server/files"
 import { setupBindings } from "../helpers/bindings"
 
 const bindings = setupBindings()
@@ -76,13 +84,44 @@ describe("listFiles", () => {
   })
 })
 
-describe("deleteFiles", () => {
-  it("deletes rows and objects, ignoring unknown ids", async () => {
+describe("trash", () => {
+  it("moves files out of the listing and back", async () => {
+    const { ids } = await seed()
+    expect(await trashFiles(bindings.db, [ids[0]!, ids[1]!, "nope"])).toBe(2)
+    // Trashing twice does not restart the clock.
+    expect(await trashFiles(bindings.db, [ids[0]!])).toBe(0)
+    expect((await listFiles(bindings.db, query())).total).toBe(1)
+    const trash = await listFiles(bindings.db, query({ trash: true }))
+    expect(trash.total).toBe(2)
+    expect(trash.items.every((f) => f.deletedAt !== null)).toBe(true)
+
+    expect(await restoreFiles(bindings.db, [ids[0]!])).toBe(1)
+    expect((await listFiles(bindings.db, query())).total).toBe(2)
+  })
+
+  it("purges only trashed files, bytes and all", async () => {
     const { ids } = await seed()
     for (const id of ids) await bindings.bucket.put(`files/${id}`, "x")
-    const { deleted } = await deleteFiles(bindings.db, bindings.bucket, [ids[0]!, "nope"])
-    expect(deleted).toBe(1)
+    await trashFiles(bindings.db, [ids[0]!])
+    // A live file among the ids is left alone.
+    expect(await purgeFiles(bindings.db, bindings.bucket, [ids[0]!, ids[1]!])).toBe(1)
     expect(await bindings.bucket.head(`files/${ids[0]}`)).toBeNull()
+    expect(await bindings.bucket.head(`files/${ids[1]}`)).not.toBeNull()
     expect((await listFiles(bindings.db, query())).total).toBe(2)
+  })
+
+  it("empties the trash, or what has been there too long", async () => {
+    const { ids } = await seed()
+    await trashFiles(bindings.db, ids)
+    const day = 24 * 60 * 60 * 1000
+    const now = Date.now()
+    await bindings.db
+      .prepare("UPDATE files SET deleted_at = ? WHERE id = ?")
+      .bind(now - 31 * day, ids[0]!)
+      .run()
+    expect(await purgeExpiredTrash(bindings.db, bindings.bucket, 30, now)).toBe(1)
+    expect((await listFiles(bindings.db, query({ trash: true }))).total).toBe(2)
+    expect(await purgeTrash(bindings.db, bindings.bucket)).toBe(2)
+    expect((await listFiles(bindings.db, query({ trash: true }))).total).toBe(0)
   })
 })

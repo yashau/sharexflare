@@ -4,17 +4,17 @@
  *
  *   POST     /api/upload         a device's bearer token
  *   GET/HEAD /f/<id>[.ext]       none: the unguessable id is the capability
- *   GET/POST /d/<id>/<secret>    the file's own deletion secret
+ *   GET/POST /d/<id>/<secret>    the file's own deletion secret (moves it to the trash)
  */
 import { extensionOf, kindOf, resolveContentType } from "@/lib/file-kind"
 import { fileIdSchema } from "@/lib/schemas"
 import { sha256 } from "./crypto"
 import { findDeviceByToken } from "./devices"
-import { deleteFiles, findFile, insertFile } from "./files"
+import { findFile, insertFile, trashDays, trashFiles } from "./files"
 import { fileUrl, publicOrigin } from "./origin"
 import { objectKey } from "./storage"
 
-export type PublicEnv = Pick<Env, "DB" | "FILES" | "PUBLIC_HOST" | "MAX_UPLOAD_MB">
+export type PublicEnv = Pick<Env, "DB" | "FILES" | "PUBLIC_HOST" | "MAX_UPLOAD_MB" | "TRASH_DAYS">
 
 export function isPublicPath(pathname: string): boolean {
   return pathname === "/api/upload" || pathname.startsWith("/f/") || pathname.startsWith("/d/")
@@ -168,9 +168,20 @@ export function contentRange(range: R2Range, size: number): string {
   return `bytes ${offset}-${offset + length - 1}/${size}`
 }
 
-async function serve(request: Request, env: PublicEnv, name: string): Promise<Response> {
+/**
+ * Streams a file. The public route serves live files only; the console's
+ * preview route (`includeTrashed`) also serves trashed ones, always sandboxed.
+ */
+export async function serveFile(
+  request: Request,
+  env: Pick<PublicEnv, "DB" | "FILES">,
+  name: string,
+  { includeTrashed = false }: { includeTrashed?: boolean } = {}
+): Promise<Response> {
   const id = name.split(".")[0] ?? ""
   if (!fileIdSchema.safeParse(id).success) return notFound()
+  const record = await findFile(env.DB, id)
+  if (!record || (record.deletedAt !== null && !includeTrashed)) return notFound()
 
   const range = parseRange(request.headers.get("Range"))
   let object: R2Object | R2ObjectBody | null
@@ -194,8 +205,11 @@ async function serve(request: Request, env: PublicEnv, name: string): Promise<Re
   headers.set("Referrer-Policy", "no-referrer")
   headers.set("Cross-Origin-Resource-Policy", "cross-origin")
   const type = headers.get("Content-Type") ?? "application/octet-stream"
-  if (type !== "application/pdf") headers.set("Content-Security-Policy", SANDBOX_CSP)
-  const fileName = object.customMetadata?.name ?? id
+  if (type !== "application/pdf" || includeTrashed) {
+    headers.set("Content-Security-Policy", SANDBOX_CSP)
+  }
+  if (includeTrashed) headers.set("Cache-Control", "private, max-age=300")
+  const fileName = record.name
   const download = new URL(request.url).searchParams.has("download")
   headers.set(
     "Content-Disposition",
@@ -268,15 +282,21 @@ async function deletion(
     page("File not found", "<h1>File not found</h1><p>It may already have been deleted.</p>", 404)
   if (!fileIdSchema.safeParse(id).success || !/^[A-Za-z0-9]{1,64}$/.test(secret)) return gone()
   const file = await findFile(env.DB, id)
-  if (!file || (await sha256(secret)) !== file.deleteTokenHash) return gone()
+  if (!file || file.deletedAt !== null || (await sha256(secret)) !== file.deleteTokenHash) {
+    return gone()
+  }
 
+  const days = trashDays(env)
   if (request.method === "POST") {
-    await deleteFiles(env.DB, env.FILES, [file.id])
-    return page("Deleted", `<h1>Deleted</h1><p>${escapeHtml(file.name)} is gone.</p>`)
+    await trashFiles(env.DB, [file.id])
+    return page(
+      "Deleted",
+      `<h1>Deleted</h1><p>${escapeHtml(file.name)} no longer loads. It stays in the trash for ${days} days, then it is gone for good.</p>`
+    )
   }
   return page(
     "Delete file?",
-    `<h1>Delete this file?</h1><p>${escapeHtml(file.name)} will be deleted for good.</p>
+    `<h1>Delete this file?</h1><p>${escapeHtml(file.name)} stops loading at once, and is deleted for good after ${days} days in the trash.</p>
 <form method="post"><button type="submit">Delete</button></form>`
   )
 }
@@ -296,7 +316,7 @@ export async function handlePublic(request: Request, env: PublicEnv): Promise<Re
     if (method !== "GET" && method !== "HEAD") {
       return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } })
     }
-    return serve(request, env, file[1]!)
+    return serveFile(request, env, file[1]!)
   }
 
   const del = /^\/d\/([^/]+)\/([^/]+)$/.exec(path)

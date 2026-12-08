@@ -5,15 +5,16 @@
  *   CONSOLE_HOST  the file browser and device management, behind Access
  *
  * Static build files are served before this code runs (see wrangler.jsonc).
- * Everything else on the console host, every page and server function call,
- * is served only after its Access JWT has been verified here.
+ * Everything else on the console host, every page, server function call and
+ * file preview, is served only after its Access JWT has been verified here.
  */
 import handler from "@tanstack/react-start/server-entry"
 import type { Identity } from "./server/auth"
 import { authenticate } from "./server/auth"
 import { errorResponse } from "./server/errors"
 import { crossSiteRefusal } from "./server/guards"
-import { handlePublic, isPublicPath } from "./server/public"
+import { purgeExpiredTrash, trashDays } from "./server/files"
+import { handlePublic, isPublicPath, serveFile } from "./server/public"
 
 export interface RequestContext {
   identity: Identity
@@ -52,6 +53,13 @@ async function handleConsole(request: Request, env: Env): Promise<Response> {
     return errorResponse(error)
   }
 
+  // Thumbnails and previews, trashed files included: the public route serves
+  // live files only.
+  const preview = /^\/_file\/([^/]+)$/.exec(url.pathname)
+  if (preview && (request.method === "GET" || request.method === "HEAD")) {
+    return serveFile(request, env, preview[1]!, { includeTrashed: true })
+  }
+
   // tsc types `context` from the Register augmentation above. Vite+'s type
   // checker resolves the start handler's copy of the router types separately
   // and misses it, so the options are typed against the handler directly.
@@ -78,5 +86,14 @@ export default {
       return errorResponse(error)
     }
     return new Response("Not found", { status: 404 })
+  },
+
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(
+      purgeExpiredTrash(env.DB, env.FILES, trashDays(env)).then(
+        (purged) => console.log("trash purge", { purged }),
+        (error: unknown) => console.error("trash purge failed", error)
+      )
+    )
   },
 } satisfies ExportedHandler<Env>
