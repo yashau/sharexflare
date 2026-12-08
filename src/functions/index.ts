@@ -17,15 +17,9 @@ import {
   rotateDeviceToken,
 } from "@/server/devices"
 import { AppError } from "@/server/errors"
-import {
-  listFiles,
-  purgeFiles,
-  purgeTrash,
-  restoreFiles,
-  trashDays,
-  trashFiles,
-} from "@/server/files"
+import { listFiles, purgeFiles, purgeTrash, restoreFiles, trashFiles } from "@/server/files"
 import { publicOrigin } from "@/server/origin"
+import { maxUploadMb, trashDays } from "@/server/settings"
 import { sxcuDownload } from "@/server/sharex"
 
 export const TZ_COOKIE = "tz"
@@ -69,7 +63,7 @@ export const getAppInfo = createServerFn({ method: "GET" }).handler(({ context }
       user,
       publicOrigin: origin(),
       timeZone: viewerTimeZone(),
-      maxUploadMb: Number(env.MAX_UPLOAD_MB) || 100,
+      maxUploadMb: maxUploadMb(env),
       trashDays: trashDays(env),
     })
   )

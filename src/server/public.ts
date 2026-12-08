@@ -10,11 +10,14 @@ import { extensionOf, kindOf, resolveContentType } from "@/lib/file-kind"
 import { fileIdSchema } from "@/lib/schemas"
 import { sha256 } from "./crypto"
 import { findDeviceByToken } from "./devices"
-import { findFile, insertFile, trashDays, trashFiles } from "./files"
+import { findFile, insertFile, trashFiles } from "./files"
+import { escapeHtml, htmlPage } from "./html"
 import { fileUrl, publicOrigin } from "./origin"
+import type { SettingsEnv } from "./settings"
+import { maxUploadMb, trashDays } from "./settings"
 import { objectKey } from "./storage"
 
-export type PublicEnv = Pick<Env, "DB" | "FILES" | "PUBLIC_HOST" | "MAX_UPLOAD_MB" | "TRASH_DAYS">
+export type PublicEnv = Pick<Env, "DB" | "FILES"> & SettingsEnv
 
 export function isPublicPath(pathname: string): boolean {
   return pathname === "/api/upload" || pathname.startsWith("/f/") || pathname.startsWith("/d/")
@@ -29,11 +32,6 @@ function uploadError(
   headers: Record<string, string> = {}
 ): Response {
   return Response.json({ error: message }, { status, headers: { ...NO_STORE, ...headers } })
-}
-
-function maxUploadBytes(env: PublicEnv): number {
-  const mb = Number(env.MAX_UPLOAD_MB)
-  return (Number.isFinite(mb) && mb > 0 ? mb : 100) * 1024 * 1024
 }
 
 /** A file name fit to show and to put in a Content-Disposition header. */
@@ -62,10 +60,10 @@ async function upload(request: Request, env: PublicEnv): Promise<Response> {
     )
   }
 
-  const limit = maxUploadBytes(env)
+  const limit = maxUploadMb(env) * 1024 * 1024
   const declared = Number(request.headers.get("Content-Length") ?? "0")
   if (declared > limit + 64 * 1024) {
-    return uploadError(413, `Files are limited to ${env.MAX_UPLOAD_MB} MB.`)
+    return uploadError(413, `Files are limited to ${maxUploadMb(env)} MB.`)
   }
 
   let file: unknown
@@ -77,7 +75,7 @@ async function upload(request: Request, env: PublicEnv): Promise<Response> {
   if (!(file instanceof File)) {
     return uploadError(400, "Send the file as multipart/form-data, in a field named “file”.")
   }
-  if (file.size > limit) return uploadError(413, `Files are limited to ${env.MAX_UPLOAD_MB} MB.`)
+  if (file.size > limit) return uploadError(413, `Files are limited to ${maxUploadMb(env)} MB.`)
   if (file.size === 0) return uploadError(400, "The file is empty.")
 
   const name = cleanFileName(file.name)
@@ -225,47 +223,8 @@ export async function serveFile(
   })
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!
-  )
-
-function page(title: string, body: string, status = 200): Response {
-  const html = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
-<title>${escapeHtml(title)}</title>
-<style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 15vh auto; padding: 0 1.25rem; }
-  h1 { font-size: 1.25rem; margin: 0 0 .5rem; }
-  p { margin: 0 0 1rem; opacity: .8; overflow-wrap: anywhere; }
-  button { font: inherit; padding: .5rem 1rem; border-radius: .5rem; border: 0; cursor: pointer;
-           background: #dc2626; color: #fff; }
-</style>
-</head>
-<body>${body}</body>
-</html>`
-  return new Response(html, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
-      "X-Frame-Options": "DENY",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-    },
-  })
-}
-
 const notFound = () =>
-  page("Not found", "<h1>Not found</h1><p>There is nothing at this address.</p>", 404)
+  htmlPage("Not found", "<h1>Not found</h1><p>There is nothing at this address.</p>", 404)
 
 /**
  * ShareX's deletion links are opened in a browser, so GET only asks; the
@@ -279,7 +238,11 @@ async function deletion(
   secret: string
 ): Promise<Response> {
   const gone = () =>
-    page("File not found", "<h1>File not found</h1><p>It may already have been deleted.</p>", 404)
+    htmlPage(
+      "File not found",
+      "<h1>File not found</h1><p>It may already have been deleted.</p>",
+      404
+    )
   if (!fileIdSchema.safeParse(id).success || !/^[A-Za-z0-9]{1,64}$/.test(secret)) return gone()
   const file = await findFile(env.DB, id)
   if (!file || file.deletedAt !== null || (await sha256(secret)) !== file.deleteTokenHash) {
@@ -289,12 +252,12 @@ async function deletion(
   const days = trashDays(env)
   if (request.method === "POST") {
     await trashFiles(env.DB, [file.id])
-    return page(
+    return htmlPage(
       "Deleted",
       `<h1>Deleted</h1><p>${escapeHtml(file.name)} no longer loads. It stays in the trash for ${days} days, then it is gone for good.</p>`
     )
   }
-  return page(
+  return htmlPage(
     "Delete file?",
     `<h1>Delete this file?</h1><p>${escapeHtml(file.name)} stops loading at once, and is deleted for good after ${days} days in the trash.</p>
 <form method="post"><button type="submit">Delete</button></form>`

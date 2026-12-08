@@ -50,16 +50,11 @@
 
   "observability": { "enabled": true },
 
-  "vars": {
-    "PUBLIC_HOST": "i.example.com",
-    "CONSOLE_HOST": "sharex.example.com",
-    // The <team> in https://<team>.cloudflareaccess.com.
-    "ACCESS_TEAM": "",
-    // The Application Audience (AUD) tag of the CONSOLE_HOST Access app.
-    "ACCESS_AUD": "",
-    // Workers accept request bodies up to 100 MB on Free and Pro plans.
-    "MAX_UPLOAD_MB": "100",
-    // How long deleted files stay in the trash before they are gone for good.
-    "TRASH_DAYS": "30",
-  },
+  // Settings (PUBLIC_HOST, CONSOLE_HOST, ACCESS_TEAM, ACCESS_AUD, and the
+  // optional MAX_UPLOAD_MB and TRASH_DAYS) are deliberately not in this file:
+  // set them on the Worker in the dashboard, under Settings → Variables and
+  // Secrets. keep_vars stops every deploy from wiping them, which a `vars`
+  // block here would do. Until they are set, the Worker answers with a page
+  // that lists what is missing (src/server/settings.ts).
+  "keep_vars": true,
 }

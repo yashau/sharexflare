@@ -12,8 +12,13 @@ easy to break.
 - Vite+ (`vp`) is the toolchain: `vp check` (oxfmt, oxlint, type-check), `vp test`,
   `vp build`, `vp dev`. There is no ESLint or Prettier. Import test APIs from `vite-plus/test`.
 - Every dependency is pinned to an exact version, and kept at the latest release.
-- After changing `wrangler.jsonc`, run `pnpm cf-typegen`. CI fails when
+- After changing `wrangler.jsonc` or `secrets.types.env`, run `pnpm cf-typegen`. CI fails when
   `worker-configuration.d.ts` is stale.
+- **No `vars` in `wrangler.jsonc`.** Settings are set in the dashboard and kept across deploys by
+  `keep_vars`; a `vars` block would wipe them on every deploy, and would make the Deploy to
+  Cloudflare button demand values people don't have yet. Every setting may be missing at runtime:
+  read them through `src/server/settings.ts`, never `env.X` directly. Until the required ones are
+  set, the Worker answers with a setup page listing the missing names (never values).
 - Never write to `/tmp`; use `$TMPDIR`.
 
 ## UI rules
@@ -56,6 +61,8 @@ easy to break.
   deployed they must be additive (expand/contract).
 - `.dev.vars.sample` is deliberately not named `.dev.vars.example`: the Deploy to Cloudflare
   button would ask for every name in that file as a production secret.
+- `ACCESS_TEAM`/`ACCESS_AUD` missing means fail closed: the console shows the setup page and
+  serves nothing else.
 
 ## Local development
 

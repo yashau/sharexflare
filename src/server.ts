@@ -11,10 +11,11 @@
 import handler from "@tanstack/react-start/server-entry"
 import type { Identity } from "./server/auth"
 import { authenticate } from "./server/auth"
-import { errorResponse } from "./server/errors"
+import { errorResponse, AppError } from "./server/errors"
 import { crossSiteRefusal } from "./server/guards"
-import { purgeExpiredTrash, trashDays } from "./server/files"
+import { purgeExpiredTrash } from "./server/files"
 import { handlePublic, isPublicPath, serveFile } from "./server/public"
+import { missingSettings, setting, setupPage, trashDays } from "./server/settings"
 
 export interface RequestContext {
   identity: Identity
@@ -50,6 +51,10 @@ async function handleConsole(request: Request, env: Env): Promise<Response> {
   try {
     identity = await authenticate(request, env)
   } catch (error) {
+    // A fresh deploy before Access is set up: say what to set, not a bare error.
+    if (error instanceof AppError && error.code === "MISCONFIGURED") {
+      return setupPage(missingSettings(env))
+    }
     return errorResponse(error)
   }
 
@@ -72,8 +77,12 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url)
     const hostname = url.hostname.toLowerCase()
-    const isPublicHost = hostname === env.PUBLIC_HOST.toLowerCase()
-    const isConsoleHost = hostname === env.CONSOLE_HOST.toLowerCase()
+    const publicHost = setting(env, "PUBLIC_HOST").toLowerCase()
+    const consoleHost = setting(env, "CONSOLE_HOST").toLowerCase()
+    // Until both hosts are set, every hostname gets the setup instructions.
+    if (!publicHost || !consoleHost) return setupPage(missingSettings(env))
+    const isPublicHost = hostname === publicHost
+    const isConsoleHost = hostname === consoleHost
 
     try {
       // With one hostname for both, the public paths are the public host's and

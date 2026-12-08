@@ -86,31 +86,17 @@ flowchart LR
 
 ## 🚀 Deploy
 
-### With the button
+### 1. Deploy
+
+**With the button:**
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/yashau/sharexflare)
 
-The button copies this repository to your GitHub account, creates the D1 database and R2 bucket,
-applies the database migrations and deploys the Worker. It asks for the variables below; you can
-change them later under the Worker's **Settings → Variables and Secrets**. Then do steps 2–4 of
-the manual setup: attach the hostnames, set up Access, and fill in `ACCESS_TEAM` and `ACCESS_AUD`.
-
-Until `ACCESS_TEAM` and `ACCESS_AUD` are set, the console refuses every request. That is on
-purpose.
-
-| Variable        | What it is                                                                                       |
-| :-------------- | :----------------------------------------------------------------------------------------------- |
-| `PUBLIC_HOST`   | Hostname for files and uploads, e.g. `i.example.com`. Not behind Access.                         |
-| `CONSOLE_HOST`  | Hostname of the file browser, e.g. `sharex.example.com`. Behind Access. May equal `PUBLIC_HOST`. |
-| `ACCESS_TEAM`   | Your Zero Trust team name, the `<team>` in `<team>.cloudflareaccess.com`.                        |
-| `ACCESS_AUD`    | The Access application's **Audience (AUD) tag**.                                                 |
-| `MAX_UPLOAD_MB` | Largest upload, in MB (default 100, the Workers request limit on Free and Pro).                  |
-| `TRASH_DAYS`    | Days a deleted file stays in the trash (default 30).                                             |
-
-### By hand
+It copies this repository to your GitHub account, creates the D1 database and R2 bucket, applies
+the migrations and deploys the Worker. It asks for nothing: settings come in step 4.
 
 <details>
-<summary><b>1. Deploy the Worker</b></summary>
+<summary><b>Or by hand</b></summary>
 
 You need [mise](https://mise.jdx.dev); everything else is pinned in the repository.
 
@@ -118,12 +104,6 @@ You need [mise](https://mise.jdx.dev); everything else is pinned in the reposito
 mise install          # Node, pnpm and Vite+, at the versions in mise.toml
 pnpm install
 pnpm exec wrangler login
-```
-
-Set `PUBLIC_HOST` and `CONSOLE_HOST` in `wrangler.jsonc`, and uncomment `routes` with the same
-two hostnames (both must be in a zone on your account). Then:
-
-```bash
 pnpm run deploy       # applies D1 migrations, then deploys
 ```
 
@@ -131,35 +111,49 @@ The first deploy creates the `sharexflare` D1 database and R2 bucket.
 
 </details>
 
-<details>
-<summary><b>2. Attach the hostnames</b></summary>
+Until it is set up, every hostname answers with a page that lists what is still missing.
 
-If you did not use `routes`: **Workers & Pages → sharexflare → Settings → Domains & Routes → Add
-→ Custom domain**, once for `PUBLIC_HOST` and once for `CONSOLE_HOST`. Requests to any other
-hostname, `workers.dev` included, get a 404.
+### 2. Attach the hostnames
 
-</details>
+**Workers & Pages → sharexflare → Settings → Domains & Routes → Add → Custom domain**, once for
+the files hostname (say `i.example.com`) and once for the console (say `sharex.example.com`). Both
+must be in a zone on your account. One hostname for both works too; see step 3. Requests to any
+other hostname, `workers.dev` included, get a 404.
 
-<details>
-<summary><b>3. Put the console behind Cloudflare Access</b></summary>
+### 3. Put the console behind Cloudflare Access
 
-**Zero Trust → Access controls → Applications → Add an application → Self-hosted**, with
-`CONSOLE_HOST` as the domain and an empty path, and a policy that allows you (your email, your
-domain, or a group). **Never put `PUBLIC_HOST` behind Access**: ShareX could no longer upload, and
-links would stop working for everyone else.
+**Zero Trust → Access controls → Applications → Add an application → Self-hosted**, with the
+console hostname as the domain and an empty path, and a policy that allows you (your email, your
+domain, or a group). **Never put the files hostname behind Access**: ShareX could no longer upload,
+and links would stop working for everyone else.
 
 If both are **the same hostname**, add a second self-hosted application on that hostname for each
 of the paths `api/upload`, `f/` and `d/`, each with one policy whose action is **Bypass** and
 which includes **Everyone**. Access applies the most specific path, so these three stay public and
 everything else asks you to sign in.
 
-Copy the application's **Audience (AUD) tag** and your **team name** into `ACCESS_AUD` and
-`ACCESS_TEAM` (in `wrangler.jsonc` and redeploy, or in the dashboard). Neither is a secret.
+Note the application's **Audience (AUD) tag** (on its overview page) and your **team name**
+(**Zero Trust → Settings**). Neither is a secret.
 
-</details>
+### 4. Set the variables
 
-<details>
-<summary><b>4. Check it</b></summary>
+**Workers & Pages → sharexflare → Settings → Variables and Secrets → Add**, as plain text:
+
+| Variable        | What it is                                                                              |
+| :-------------- | :-------------------------------------------------------------------------------------- |
+| `PUBLIC_HOST`   | The files hostname, e.g. `i.example.com`.                                               |
+| `CONSOLE_HOST`  | The console hostname, e.g. `sharex.example.com`. May equal `PUBLIC_HOST`.               |
+| `ACCESS_TEAM`   | Your Zero Trust team name, the `<team>` in `<team>.cloudflareaccess.com`.               |
+| `ACCESS_AUD`    | The Access application's Audience (AUD) tag.                                            |
+| `MAX_UPLOAD_MB` | Optional. Largest upload in MB; default 100, the Workers request limit on Free and Pro. |
+| `TRASH_DAYS`    | Optional. Days a deleted file stays in the trash; default 30.                           |
+
+They apply within seconds, and redeploys keep them: `wrangler.jsonc` sets `keep_vars` and has no
+`vars` of its own, because a `vars` block would overwrite these on every deploy (and every push,
+for a copy made with the button). Until `ACCESS_TEAM` and `ACCESS_AUD` are set, the console lets
+no one in. That is on purpose.
+
+### 5. Check it
 
 ```bash
 curl -i https://sharex.example.com/          # stopped by Access (a redirect to sign in)
@@ -167,9 +161,7 @@ curl -i -X POST https://i.example.com/api/upload
                                              # 401 {"error":"Missing or unknown upload token…"}
 ```
 
-Open `CONSOLE_HOST`, sign in, and add a device.
-
-</details>
+Open the console, sign in, and add a device.
 
 ## 📤 Set up ShareX
 

@@ -252,11 +252,6 @@ export function purgeExpiredTrash(
   return purgeTrash(db, bucket, now - days * 24 * 60 * 60 * 1000)
 }
 
-export function trashDays(env: { TRASH_DAYS?: string }): number {
-  const days = Number(env.TRASH_DAYS)
-  return Number.isFinite(days) && days >= 1 ? Math.floor(days) : 30
-}
-
 export interface NewFile {
   deviceId: string
   name: string

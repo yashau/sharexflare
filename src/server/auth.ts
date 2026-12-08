@@ -7,6 +7,7 @@
 import type { JWTPayload, JWTVerifyGetKey } from "jose"
 import { createRemoteJWKSet, jwtVerify } from "jose"
 import { AppError } from "./errors"
+import { missingSettings, setting } from "./settings"
 
 export interface Identity {
   email: string
@@ -44,8 +45,8 @@ function teamKeys(team: string): JWTVerifyGetKey {
 }
 
 export interface AuthEnv {
-  ACCESS_TEAM: string
-  ACCESS_AUD: string
+  ACCESS_TEAM?: string
+  ACCESS_AUD?: string
   DEV_ACCESS_EMAIL?: string
 }
 
@@ -77,9 +78,9 @@ export async function authenticate(
     return { email: devEmail.toLowerCase() }
   }
 
-  const team = env.ACCESS_TEAM.trim()
-  const aud = env.ACCESS_AUD.trim()
-  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(team) || aud === "") {
+  const team = setting(env, "ACCESS_TEAM")
+  const aud = setting(env, "ACCESS_AUD")
+  if (missingSettings(env).some((name) => name === "ACCESS_TEAM" || name === "ACCESS_AUD")) {
     // Fail closed: without both, no token can be checked.
     throw new AppError(
       500,
