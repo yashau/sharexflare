@@ -1,0 +1,9 @@
+# Copy to .dev.vars for `pnpm dev`. Never deployed.
+# Browsers resolve *.localhost to loopback, so both hosts work locally:
+#   http://localhost:3000     the console
+#   http://i.localhost:3000   uploaded files and the upload endpoint
+PUBLIC_HOST=i.localhost
+CONSOLE_HOST=localhost
+# Stands in for Access locally. Honoured only when the request's host is
+# localhost or *.localhost, so it can never authenticate a deployed request.
+DEV_ACCESS_EMAIL=dev@example.com

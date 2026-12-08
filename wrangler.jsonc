@@ -1,7 +1,57 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "tanstack-start-app",
-  "compatibility_date": "2025-09-02",
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "sharexflare",
+  "main": "src/server.ts",
+  "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "main": "@tanstack/react-start/server-entry"
+
+  // Access is attached to hostnames, not to the Worker. A workers.dev or
+  // preview hostname would serve the console with no Access in front of it,
+  // so neither may ever be turned on.
+  "workers_dev": false,
+  "preview_urls": false,
+
+  // PUBLIC_HOST serves uploaded files, the ShareX upload endpoint and deletion
+  // links; it must stay public. CONSOLE_HOST serves the file browser and device
+  // management, behind Cloudflare Access. Replace both with your own hostnames.
+  "routes": [
+    { "pattern": "i.example.com", "custom_domain": true },
+    { "pattern": "sharex.example.com", "custom_domain": true },
+  ],
+
+  // Built files (/assets/*, favicon.svg) are served without running the Worker.
+  "assets": {
+    "binding": "ASSETS",
+  },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sharexflare",
+      // `pnpm exec wrangler d1 create sharexflare`, then paste its id here.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
+    },
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      // `pnpm exec wrangler r2 bucket create sharexflare`
+      "bucket_name": "sharexflare",
+    },
+  ],
+
+  "observability": { "enabled": true },
+
+  "vars": {
+    "PUBLIC_HOST": "i.example.com",
+    "CONSOLE_HOST": "sharex.example.com",
+    // The <team> in https://<team>.cloudflareaccess.com.
+    "ACCESS_TEAM": "",
+    // The Application Audience (AUD) tag of the CONSOLE_HOST Access app.
+    "ACCESS_AUD": "",
+    // Workers accept request bodies up to 100 MB on Free and Pro plans.
+    "MAX_UPLOAD_MB": "100",
+  },
 }
