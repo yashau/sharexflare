@@ -149,7 +149,8 @@ ACCESS_AUD=your-access-aud-tag
 EOF
 ```
 
-Add `MAX_UPLOAD_MB=` or `TRASH_DAYS=` lines too if you want to change their defaults. To change
+In a clone of the repository, `pnpm exec wrangler` (after `mise install` and `pnpm install`) runs
+the pinned Wrangler instead, and `--name` can go. Add `MAX_UPLOAD_MB=` or `TRASH_DAYS=` lines too if you want to change their defaults. To change
 one value later, run it again with just that line. `--name` is the Worker's name, if you renamed it
 when deploying. None of these values is secret; storing them as secrets just means no deploy
 ever touches them, and the dashboard shows them as hidden.
