@@ -92,17 +92,13 @@ flowchart LR
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/yashau/sharexflare)
 
-It asks for your two hostnames, `PUBLIC_HOST` (files and uploads, say `i.example.com`) and
-`CONSOLE_HOST` (the file browser, say `sharex.example.com`; it may be the same), then copies this
-repository to your GitHub account, creates the D1 database and R2 bucket, applies the migrations
-and deploys the Worker. Every push to the copy's `main` deploys again.
+It copies this repository to your GitHub account, creates the D1 database and R2 bucket, applies
+the migrations and deploys the Worker. It asks for nothing: settings come in step 4.
 
 <details>
 <summary><b>Or by hand</b></summary>
 
 You need [mise](https://mise.jdx.dev); everything else is pinned in the repository.
-
-Set `PUBLIC_HOST` and `CONSOLE_HOST` under `vars` in `wrangler.jsonc`, then:
 
 ```bash
 mise install          # Node, pnpm and Vite+, at the versions in mise.toml
@@ -139,23 +135,41 @@ everything else asks you to sign in.
 Note the application's **Audience (AUD) tag** (on its overview page) and your **team name**
 (**Zero Trust → Settings**). Neither is a secret.
 
-### 4. Set the Access variables
+### 4. Set the variables
 
-**Workers & Pages → sharexflare → Settings → Variables and Secrets → Add**, as plain text:
+From any terminal, with your values in place of the examples (no clone needed):
+
+```bash
+npx wrangler login
+npx wrangler secret bulk --name sharexflare <<'EOF'
+PUBLIC_HOST=i.example.com
+CONSOLE_HOST=sharex.example.com
+ACCESS_TEAM=your-team
+ACCESS_AUD=your-access-aud-tag
+EOF
+```
+
+Add `MAX_UPLOAD_MB=` or `TRASH_DAYS=` lines too if you want to change their defaults. To change
+one value later, run it again with just that line. `--name` is the Worker's name, if you renamed it
+when deploying. None of these values is secret; storing them as secrets just means no deploy
+ever touches them, and the dashboard shows them as hidden.
+
+Or in the dashboard: **Workers & Pages → sharexflare → Settings → Variables and Secrets → Add**,
+as plain text or as secrets:
 
 | Variable        | What it is                                                                              |
 | :-------------- | :-------------------------------------------------------------------------------------- |
+| `PUBLIC_HOST`   | The files hostname, e.g. `i.example.com`.                                               |
+| `CONSOLE_HOST`  | The console hostname, e.g. `sharex.example.com`. May equal `PUBLIC_HOST`.               |
 | `ACCESS_TEAM`   | Your Zero Trust team name, the `<team>` in `<team>.cloudflareaccess.com`.               |
 | `ACCESS_AUD`    | The Access application's Audience (AUD) tag.                                            |
 | `MAX_UPLOAD_MB` | Optional. Largest upload in MB; default 100, the Workers request limit on Free and Pro. |
 | `TRASH_DAYS`    | Optional. Days a deleted file stays in the trash; default 30.                           |
 
-They apply within seconds, and redeploys keep them (`keep_vars`). Until `ACCESS_TEAM` and
-`ACCESS_AUD` are set, the console lets no one in. That is on purpose.
-
-The hostnames are different: they are `vars` in `wrangler.jsonc`, and every deploy sets them from
-there. To change one, edit that file in your copy and push; an edit in the dashboard would be
-undone by the next deploy.
+They apply within seconds, and redeploys keep them: deploys never touch secrets, and for plain
+text variables `wrangler.jsonc` sets `keep_vars` and has no `vars` of its own (a `vars` block
+would overwrite them on every deploy, and on every push for a copy made with the button). Until `ACCESS_TEAM` and `ACCESS_AUD` are set, the console lets
+no one in. That is on purpose.
 
 ### 5. Check it
 

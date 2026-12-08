@@ -1,9 +1,8 @@
 /**
- * Deployment settings. The hostnames are `vars` in wrangler.jsonc (so the
- * Deploy to Cloudflare button asks for them) and may be empty there; the rest
- * are set on the Worker in the dashboard (Settings → Variables and Secrets),
- * and `keep_vars` stops deploys from wiping them. So any of them may be
- * missing, and nothing here trusts the generated `Env` type to say otherwise.
+ * Deployment settings. None of them is in wrangler.jsonc: they are set on the
+ * Worker in the dashboard (Settings → Variables and Secrets), and `keep_vars`
+ * stops deploys from wiping them. So any of them may be missing, and nothing
+ * here trusts the generated `Env` type to say otherwise.
  */
 import { htmlPage } from "./html"
 
@@ -37,9 +36,6 @@ export function trashDays(env: SettingsEnv): number {
 
 const TEAM_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i
 
-/** Settings that come from wrangler.jsonc, not the dashboard. */
-export const CONFIG_SETTINGS: ReadonlyArray<SettingName> = ["PUBLIC_HOST", "CONSOLE_HOST"]
-
 /** The settings that must be set before the app can serve anyone, in setup order. */
 export function missingSettings(env: SettingsEnv): Array<SettingName> {
   const missing: Array<SettingName> = []
@@ -68,22 +64,15 @@ const DESCRIPTIONS: Record<SettingName, string> = {
  * that are missing, never a value, so it is safe to show to anyone.
  */
 export function setupPage(missing: ReadonlyArray<SettingName>): Response {
-  const list = (names: ReadonlyArray<SettingName>) =>
-    `<ul>${names.map((name) => `<li><code>${name}</code>: ${DESCRIPTIONS[name]}</li>`).join("")}</ul>`
-  const inConfig = missing.filter((name) => CONFIG_SETTINGS.includes(name))
-  const inDashboard = missing.filter((name) => !CONFIG_SETTINGS.includes(name))
-  const parts = ["<h1>sharexflare is deployed, but not set up yet</h1>"]
-  if (inConfig.length > 0) {
-    parts.push(
-      `<p>In <code>wrangler.jsonc</code>, under <code>vars</code>, set the following, then commit and deploy (each deploy sets them from that file):</p>${list(inConfig)}`
-    )
-  }
-  if (inDashboard.length > 0) {
-    parts.push(
-      `<p>In the Cloudflare dashboard, open this Worker's <b>Settings → Variables and Secrets</b> and add the following. They apply within seconds, and redeploys keep them.</p>${list(inDashboard)}`
-    )
-  }
-  parts.push(`<p>Attach both hostnames under <b>Settings → Domains &amp; Routes</b>, and put
-<code>CONSOLE_HOST</code> behind a Cloudflare Access application.</p>`)
-  return htmlPage("sharexflare: almost there", parts.join("\n"), 503)
+  const items = missing.map((name) => `<li><code>${name}</code>: ${DESCRIPTIONS[name]}</li>`)
+  return htmlPage(
+    "sharexflare: almost there",
+    `<h1>sharexflare is deployed, but not set up yet</h1>
+<p>In the Cloudflare dashboard, open this Worker's <b>Settings → Variables and Secrets</b> and add:</p>
+<ul>${items.join("")}</ul>
+<p>(Or from a terminal: <code>npx wrangler secret bulk --name sharexflare</code>, with <code>NAME=value</code> lines on stdin.) Then attach both hostnames under <b>Settings → Domains &amp; Routes</b>, and put
+<code>CONSOLE_HOST</code> behind a Cloudflare Access application. Changes apply within seconds,
+and redeploys keep them.</p>`,
+    503
+  )
 }

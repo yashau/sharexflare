@@ -50,15 +50,5 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "wrangler": "4.171.1"
-  },
-  "cloudflare": {
-    "bindings": {
-      "PUBLIC_HOST": {
-        "description": "Hostname for files and ShareX uploads, e.g. `i.example.com`. It stays public. Attach it to the Worker as a custom domain after deploying."
-      },
-      "CONSOLE_HOST": {
-        "description": "Hostname of the file browser, e.g. `sharex.example.com`; may equal PUBLIC_HOST. Put it behind Cloudflare Access, then set `ACCESS_TEAM` and `ACCESS_AUD` under the Worker's **Settings → Variables and Secrets**."
-      }
-    }
   }
 }

@@ -14,13 +14,11 @@ easy to break.
 - Every dependency is pinned to an exact version, and kept at the latest release.
 - After changing `wrangler.jsonc` or `secrets.types.env`, run `pnpm cf-typegen`. CI fails when
   `worker-configuration.d.ts` is stale.
-- **Only the hostnames are `vars` in `wrangler.jsonc`** (empty, so the Deploy to Cloudflare button
-  asks for them). Everything else is set in the dashboard and kept across deploys by `keep_vars`;
-  never add those names to `vars`, which would wipe the dashboard values on every deploy and make
-  the button demand values people don't have yet (`ACCESS_AUD` exists only after Access is set
-  up). Every setting may be missing at runtime: read them through `src/server/settings.ts`, never
-  `env.X` directly. Until the required ones are set, the Worker answers with a setup page listing
-  the missing names (never values).
+- **No `vars` in `wrangler.jsonc`.** Settings are set in the dashboard and kept across deploys by
+  `keep_vars`; a `vars` block would wipe them on every deploy, and would make the Deploy to
+  Cloudflare button demand values people don't have yet. Every setting may be missing at runtime:
+  read them through `src/server/settings.ts`, never `env.X` directly. Until the required ones are
+  set, the Worker answers with a setup page listing the missing names (never values).
 - Never write to `/tmp`; use `$TMPDIR`.
 
 ## UI rules
